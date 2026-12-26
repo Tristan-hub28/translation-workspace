@@ -1,0 +1,10 @@
+创建一个名为 Translation Workspace 的快捷指令。请按下面的顺序生成系统动作。
+
+1. 最前面放两个「文本」动作，分别填 COMPUTER_ADDRESS 和 SHORTCUT_AUTHORIZATION，并设为变量「电脑地址」和「授权值」。这两个占位符由我在生成后替换一次。授权值已经包含 Bearer 和空格。
+2. 如果「快捷指令输入」有值，将其设为变量「任务选择」。否则将文字 latest 设为同一个变量。没有输入时继续运行。
+3. 用「获取 URL 内容」向「电脑地址」加上 /api/shortcut/claim 发出 POST。请求头 Authorization 的值使用变量「授权值」，Content-Type 为 application/json。请求正文选 JSON，唯一字段 task_id 的值用变量「任务选择」。
+4. 将领取响应转成字典，命名为「领取回执」。读取它的 status。如果不是 claimed，直接停止这个快捷指令。
+5. 分别从同一个「领取回执」读取 id、attempt、source，保存为「任务 ID」「翻译批次」「中文原文」。
+6. 只调用系统自带的 Apple Translate「翻译文本」（Translate Text）动作。输入用「中文原文」，源语言为简体中文，目标语言为英语。把输出设为「英文译文」。
+7. 用「获取 URL 内容」向「电脑地址」加上 /api/shortcut/result 发出 POST，使用和领取时相同的 Authorization 与 Content-Type 请求头。请求正文选 JSON，三个文本字段 id、attempt、translation 分别取「任务 ID」「翻译批次」「英文译文」。
+8. 回传后结束。动作列表只应有上面所需的文本、变量、条件、字典、局域网请求与翻译动作。不要添加「使用模型」、网页翻译、剪贴板、显示结果、打开 App 或其他服务。

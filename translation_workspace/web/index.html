@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>翻译工作台</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="layout header-content">
+      <h1><span class="mark" aria-hidden="true"><span>文</span><span>A</span></span>翻译工作台</h1>
+      <div id="status" class="status" role="status">正在连接</div>
+    </div>
+  </header>
+  <main class="layout">
+    <section id="pair-panel" class="pair" hidden>
+      <svg class="devices" viewBox="0 0 160 80" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="4" y="12" width="76" height="48" rx="7"/>
+        <path d="M42 60v10m-16 0h32"/>
+        <rect x="113" y="6" width="42" height="64" rx="7"/>
+        <path d="M130 63h8"/>
+        <path class="signal" d="M89 38h.1m7 0h.1m7 0h.1" stroke-width="4"/>
+      </svg>
+      <h2>连接电脑</h2>
+      <p>在 Windows 翻译工作台打开「设备管理」，<br>输入电脑上显示的 8 位配对码。</p>
+      <form id="pair-form">
+        <label for="code">配对码</label>
+        <div class="form-row">
+          <input id="code" inputmode="numeric" maxlength="8" pattern="[0-9]{8}" autocomplete="off" placeholder="8 位数字" aria-describedby="pair-message" required>
+          <button type="submit" class="primary">配对</button>
+        </div>
+      </form>
+      <p id="pair-message" class="feedback" role="status"></p>
+    </section>
+    <section id="workspace" hidden>
+      <div class="taskbar">
+        <div class="picker">
+          <label for="tasks">当前任务</label>
+          <select id="tasks"><option value="">等待电脑发送原文</option></select>
+        </div>
+        <button id="latest" type="button" hidden>查看最新任务</button>
+      </div>
+      <div id="auto-bar" class="auto-bar" hidden>
+        <p id="task-status" class="feedback" role="status"></p>
+        <a id="run-shortcut" class="shortcut-button" hidden>用快捷指令翻译</a>
+      </div>
+      <div class="editors">
+        <section class="editor">
+          <div class="editor-title"><h2>中文原文</h2><span class="language" aria-hidden="true">ZH</span></div>
+          <div id="source" class="source" tabindex="0" lang="zh-CN" aria-label="可选中的中文原文"></div>
+          <p class="hint">长按选中原文，点「翻译」再点「拷贝翻译」。</p>
+        </section>
+        <section class="editor">
+          <div class="editor-title"><label for="translation">英文译文</label><span class="language" aria-hidden="true">EN</span></div>
+          <textarea id="translation" lang="en" placeholder="在这里粘贴英文译文" maxlength="100000" aria-describedby="paste-hint"></textarea>
+          <p id="paste-hint" class="hint">长按粘贴译文，也可分屏使用苹果「翻译」。</p>
+        </section>
+      </div>
+      <footer>
+        <p id="message" class="feedback" role="status"></p>
+        <button id="send" type="button" class="primary" disabled>发送译文</button>
+      </footer>
+      <details id="shortcut-settings" class="shortcut-settings" hidden>
+        <summary>配置苹果快捷指令</summary>
+        <p class="hint">下载后在 iPad「文件」中打开，添加时填写电脑地址和快捷指令授权值。</p>
+        <div class="setup-links">
+          <a href="/shortcut-download" download>下载已签名的快捷指令</a>
+          <a href="/shortcut-guide" target="_blank" rel="noopener">查看完整配置步骤</a>
+          <button id="create-shortcut-key" type="button">生成 / 重置密钥</button>
+        </div>
+        <div id="shortcut-credentials" hidden>
+          <label for="shortcut-host">电脑地址</label>
+          <input id="shortcut-host" readonly spellcheck="false">
+          <label for="shortcut-key">Authorization 请求头的值</label>
+          <input id="shortcut-key" readonly spellcheck="false">
+          <details>
+            <summary>手动配置用的请求地址</summary>
+            <label for="claim-url">领取任务 URL</label>
+            <input id="claim-url" readonly spellcheck="false">
+            <label for="result-url">回传译文 URL</label>
+            <input id="result-url" readonly spellcheck="false">
+          </details>
+        </div>
+        <p id="shortcut-message" class="feedback" role="status"></p>
+      </details>
+    </section>
+  </main>
+</body>
+</html>
