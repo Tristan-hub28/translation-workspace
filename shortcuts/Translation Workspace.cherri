@@ -1,0 +1,35 @@
+#define name Translation Workspace
+#include 'actions/web'
+#include 'actions/translation'
+
+#question workspaceAddress "电脑地址。粘贴配对网页显示的地址，包含 http:// 和端口。" ""
+#question workspaceAuthorization "快捷指令授权值。粘贴完整的 Authorization 值，包含 Bearer 和空格。" ""
+
+const host = text(workspaceAddress)
+const authorization = text(workspaceAuthorization)
+
+const claim = jsonRequest("{host}/api/shortcut/claim", "POST", {
+    "task_id": "{ShortcutInput}"
+}, {
+    "Authorization": "{authorization}",
+    "Content-Type": "application/json"
+})
+const task = getDictionary(claim)
+const claimStatus = getValue(task, "status")
+const status = text("{claimStatus}")
+
+if status == "claimed" {
+    const taskID = getValue(task, "id")
+    const attempt = getValue(task, "attempt")
+    const source = getValue(task, "source")
+    const translation = translate("{source}", "en_US", "zh_CN")
+
+    jsonRequest("{host}/api/shortcut/result", "POST", {
+        "id": "{taskID}",
+        "attempt": "{attempt}",
+        "translation": "{translation}"
+    }, {
+        "Authorization": "{authorization}",
+        "Content-Type": "application/json"
+    })
+}
