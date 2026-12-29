@@ -1,16 +1,24 @@
-# Translation Workspace V1.1
+# Translation Workspace v1.2.0
 
 在 Windows 上整理待翻译的中文和收到的英文译文，在 iPad 上用苹果自带的翻译功能完成翻译。电脑与 iPad 在同一局域网内交接任务，历史保存在电脑上。
 
-## 在 Windows 上启动
+## 下载与启动
 
-1. 双击项目目录中的 [Start Translation Workspace.cmd](Start%20Translation%20Workspace.cmd)。这台电脑已经有可用的 Python。其他 Windows 10/11 电脑需要 Python 3.10 或更新版本及其 Tkinter 组件。
-2. 也可以在该目录运行 `python launch.py`。应用使用 Python 标准库，启动前无需安装 Python 包。
-3. 最小化或关闭工作台窗口时，程序会留在系统托盘。双击托盘图标可重新打开。右击托盘图标可打开设备管理或退出程序，也可以在「设置」中退出。
+在 [GitHub Releases](https://github.com/Tristan-hub28/translation-workspace/releases/latest) 下载 Windows 10/11 x64 版本。安装版和免安装版都已内置 Python，任选一种即可。
+
+- **安装版**　运行 `Translation-Workspace-Setup.exe`，按提示安装，从开始菜单打开。
+- **免安装版**　将 `Translation-Workspace-Portable.zip` 完整解压到新文件夹，双击其中的 `Translation Workspace.exe`。
+- **从源码运行**　安装 Python 3.10 或更新版本及 Tkinter 后，双击 [Start Translation Workspace.cmd](Start%20Translation%20Workspace.cmd)，或在项目目录运行 `python launch.py`。无需额外安装 Python 包。
+
+### 从 v1.1.0 更新
+
+1. 保存当前编辑，从系统托盘菜单退出翻译工作台。关闭窗口只会将程序收起到托盘。
+2. 使用安装版时，先在 Windows「已安装的应用」中卸载旧版，再安装新版本。使用免安装版时，解压到新的文件夹。两种方式都会沿用当前 Windows 用户的历史记录和设置。
+3. 启动后查看窗口标题中的版本号。已打开的 iPad 页面请先保存草稿，再刷新页面以加载新样式。
 
 首次启动会在 `%LOCALAPPDATA%\Translation Workspace` 创建数据库及日志。程序没有开机自启动设置。
 
-浅色外观采用新拟物风格，深色外观保留低亮度配色。工作台会按显示器的 DPI 绘制字体和控件。若更新时程序已经在运行，请先保存未完成的编辑，从系统托盘退出后重新启动。无需调整 Windows 缩放比例。
+浅色外观采用浅蓝底色、圆角卡片和蓝色主按钮，也可切换深色模式。窄窗口下左侧导航会自动收起为图标。点侧栏底部的连接状态可进入「设备管理」。工作台会按显示器的 DPI 绘制字体和控件。若更新时程序已经在运行，请先保存未完成的编辑，从系统托盘退出后重新启动。无需调整 Windows 缩放比例。
 
 ## 连接 iPad
 
