@@ -10,14 +10,14 @@ from datetime import datetime
 from pathlib import Path
 from tkinter import messagebox, ttk
 
-from . import windows
+from . import VERSION, windows
 from .network import LOOPBACK, LocalService, interfaces
 from .qr import SIZE, matrix
 from .store import Problem, TASK_LABELS
-from .appearance import Card, DARK, LIGHT, Metrics, install
+from .appearance import Card, DARK, LIGHT, Metrics, icon, install
 
 ICON = Path(__file__).with_name("workspace.ico")
-PAGES = ("翻译工作台", "历史记录", "设备管理", "设置")
+PAGES = ("中英翻译", "历史记录", "设备管理", "设置")
 
 
 def local_time(value):
@@ -63,7 +63,7 @@ class Desktop:
         completed = store.latest_completed()
         self.last_completion = completed["completed_at"] if completed else ""
         self.keep_window = False
-        root.title("翻译工作台 · Translation Workspace")
+        root.title(f"翻译工作台 · Translation Workspace v{VERSION}")
         self.px = Metrics(windows.window_dpi(root))
         self.set_size(1100, 700)
         if ICON.exists():
@@ -140,39 +140,87 @@ class Desktop:
         self.shell.pack(fill="both", expand=True)
         self.configure_widgets()
 
-        main = tk.Frame(self.shell, bg=c["bg"])
-        main.pack(fill="both", expand=True, pady=self.px((16, 8)))
-        # Keep the two text columns at a readable measure on wide monitors.
-        def fit(event):
-            main.pack_configure(padx=max(self.px(8), (event.width - self.px(1080)) // 2 + self.px(8)))
-        self.shell.bind("<Configure>", fit)
-
-        header = tk.Frame(main, bg=c["bg"])
-        header.pack(fill="x", padx=self.px((16, 8)), pady=self.px((0, 8)))
-        mark = ttk.Frame(header, width=self.px(64), height=self.px(64), style="Key.TFrame")
-        mark.pack(side="left", padx=self.px((0, 8)))
-        self.label(mark, "文", bg=c["card"], fg=c["accent"], size=14, padx=0, pady=0).place(x=self.px(14), y=self.px(11))
-        self.label(mark, "A", latin=True, bg=c["card"], size=14, padx=0, pady=0).place(x=self.px(35), y=self.px(27))
-        self.label(header, PAGES[self.page], size=20).pack(side="left")
-        navigation = tk.Frame(header, bg=c["bg"])
-        navigation.pack(side="right")
-        for index, title in enumerate(("翻译", "历史记录", "设备管理", "设置")):
-            tab = self.button(navigation, title, lambda index=index: self.navigate(index))
-            if index == self.page:
+        px = self.px
+        rail = ttk.Frame(self.shell, style="Rail.TFrame", padding=px((12, 15)))
+        rail.pack(side="left", fill="y", padx=px((12, 6)), pady=px(12))
+        rail.pack_propagate(False)
+        brand = tk.Frame(rail, bg=c["rail"])
+        brand.pack(fill="x", padx=px(4), pady=px((5, 24)))
+        mark = ttk.Frame(brand, width=px(46), height=px(46), style="Brand.TFrame")
+        mark.pack(side="left")
+        glyph = icon(self.root, "translate", "#FFFFFF", px(25))
+        tk.Label(mark, image=glyph, bg="#066CD6", borderwidth=0, padx=0, pady=0).place(
+            relx=.5, rely=.5, anchor="center")
+        self.brand_name = self.label(brand, "翻译工作台", size=14)
+        tabs = []
+        for index, (title, symbol) in enumerate(zip(PAGES,
+                                                    ("translate", "clock", "device", "settings"))):
+            tab = self.button(rail, title, lambda i=index: self.navigate(i), style="Nav.TButton")
+            if self.page == index:
                 tab.state(["selected"])
-            tab.pack(side="left")
+            tab.pack(fill="x", pady=px(1))
+            tabs.append((tab, title, symbol))
+        saved = ttk.Frame(rail, style="Connection.Badge.TFrame", padding=px((6, 9)))
+        saved.pack(side="bottom", fill="x", padx=px(4), pady=px(4))
+        self.connection_dot = self.label(saved, "●", bg=c["hover"], size=9)
+        self.connection_label = self.label(saved, "", bg=c["hover"], fg=c["muted"], size=9)
+        self.connection_dot.pack()
+        for widget in (saved, self.connection_label, self.connection_dot):
+            widget.configure(cursor="hand2")
+            widget.bind("<Button-1>", lambda _: self.navigate(2))
 
+        main = tk.Frame(self.shell, bg=c["bg"])
+        main.pack(fill="both", expand=True, padx=px((4, 13)), pady=px((22, 12)))
+        header = tk.Frame(main, bg=c["bg"])
+        header.pack(fill="x", padx=px((6, 2)), pady=px((0, 10)))
+        if self.page == 0:
+            self.button(header, "重新翻译", self.retranslate, symbol="reset").pack(side="right")
+            self.button(header, "清空", lambda: self.set_view(None), symbol="clear").pack(side="right")
+        elif self.page == 1:
+            self.button(header, "打开", self.open_history, primary=True).pack(side="right")
+        elif self.page == 2:
+            self.button(header, "刷新配对码", self.new_pair_code, primary=True, symbol="reset").pack(side="right")
+        else:
+            self.button(header, "退出程序", self.quit).pack(side="right")
+        heading = self.label(header, PAGES[self.page], size=20, anchor="w")
+        heading.pack(anchor="w")
+        mode = "快捷指令翻译" if self.options["auto_translate"] else "手动翻译"
+        subtitle = (f"简体中文  →  英语    ·    {mode}", "搜索中文原文或英文译文",
+                    "在同一局域网内连接 iPad", "外观、翻译方式与全局快捷键")[self.page]
+        self.label(header, subtitle, fg=c["muted"]).pack(anchor="w", pady=px((2, 0)))
         footer = tk.Frame(main, bg=c["bg"])
-        footer.pack(side="bottom", fill="x", padx=self.px(24), pady=self.px((0, 8)))
-        self.connection_dot = self.label(footer, "●", size=9)
-        self.connection_dot.pack(side="left")
-        self.connection_label = self.label(footer, "", fg=c["muted"])
-        self.connection_label.pack(side="left", padx=self.px((4, 16)))
+        footer.pack(side="bottom", fill="x", padx=px(8), pady=px((5, 1)))
         hint = f"发送选区  {self.hotkeys[0]}      复制最新译文  {self.hotkeys[1]}" if not self.page else ""
-        self.status_label = self.label(footer, self.status or hint, fg=c["muted"], size=9, anchor="e")
-        self.status_label.pack(side="right", fill="x", expand=True)
+        self.status_label = self.label(footer, self.status or hint, fg=c["muted"], size=9, anchor="w")
+        self.status_label.pack(fill="x")
         self.content = tk.Frame(main, bg=c["bg"])
         self.content.pack(fill="both", expand=True)
+
+        # Keep the editors alive during resizing so undo history and focus survive.
+        previous = None
+        def fit(width):
+            nonlocal previous
+            compact = width < px(1020)
+            if compact == previous:
+                return
+            previous = self.compact = compact
+            rail.configure(width=px(78 if compact else 202))
+            heading.configure(font=px.font(28 if compact else 34, bold=True))
+            if compact:
+                self.brand_name.pack_forget()
+                self.connection_label.pack_forget()
+                self.connection_dot.pack_configure(side="top", padx=0)
+            else:
+                self.brand_name.pack(side="left", padx=px((7, 0)))
+                self.connection_dot.pack_configure(side="left", padx=px((12, 5)))
+                self.connection_label.pack(side="left")
+            for i, (tab, title, symbol) in enumerate(tabs):
+                img = icon(self.root, symbol, c["action"] if self.page == i else c["muted"],
+                           px(19), 0 if compact else px(12))
+                tab.configure(image=img, text=title, compound="image" if compact else "left",
+                              padding=px((10 if compact else 17, 16)))
+        fit(self.root.winfo_width())
+        self.shell.bind("<Configure>", lambda e: fit(e.width))
         (self.draw_workspace, self.draw_history, self.draw_devices, self.draw_settings)[self.page]()
         self.display_connection()
 
@@ -183,14 +231,21 @@ class Desktop:
         self.root.option_add("*TCombobox*Listbox.foreground", self.colors["ink"])
 
     def label(self, parent, text, bg=None, fg=None, size=10, latin=False, **kwargs):
-        pixels = {9: 13, 10: 14, 12: 16, 13: 20, 14: 20, 16: 20, 20: 28}[size]
+        pixels = {9: 13, 10: 14, 12: 16, 13: 18, 14: 19, 16: 23, 20: 28}[size]
         return tk.Label(parent, text=text, bg=bg or parent.cget("bg"), fg=fg or self.colors["ink"],
-                        font=self.px.font(pixels, latin), **kwargs)
+                        font=self.px.font(pixels, latin, bold=size >= 13), bd=0, **kwargs)
 
-    def button(self, parent, text, command, primary=False, **kwargs):
+    def button(self, parent, text, command, primary=False, symbol=None, **kwargs):
         style = "Action.TButton" if primary else "TButton"
         if text in ("删除", "断开配对"):
             style = "Danger.TButton"
+        if isinstance(parent, tk.Frame) and parent.cget("bg") == self.colors["bg"]:
+            style = "Header." + style
+        style = kwargs.pop("style", style)
+        if symbol:
+            kwargs["image"] = icon(self.root, symbol, "#FFFFFF" if primary else self.colors["ink"],
+                                   self.px(16), self.px(7))
+            kwargs["compound"] = "left"
         button = ttk.Button(parent, text=text, command=command, cursor="hand2", style=style, **kwargs)
         button.bind("<Return>", lambda event: event.widget.invoke())
         return button
@@ -258,7 +313,10 @@ class Desktop:
         else:
             label = "iPad 未连接" if data["paired"] else "iPad 待配对"
         self.connection_label.configure(text=label)
-        self.connection_dot.configure(fg=c["green"] if data["online"] and self.service else c["muted"])
+        online = bool(data["online"] and self.service)
+        short = "在线" if online else "离线" if data["paired"] else "配对"
+        self.connection_dot.configure(fg=c["green"] if online else c["muted"],
+                                      text=short if self.compact else "●")
         if self.page == 2:
             self.device_code.configure(text=data["code"] or "—")
             self.device_status.configure(text=f"连接设备  {data['ip']}" if data["online"] else label)
@@ -340,21 +398,21 @@ class Desktop:
 
     def draw_editor(self, parent, column, title, locale, text):
         c = self.colors
-        card = Card(parent, c, self.px)
+        card = Card(parent, c, self.px, padding=19)
         card.grid(row=0, column=column, sticky="nsew")
         header = tk.Frame(card.inner, bg=c["card"])
         header.pack(fill="x", pady=self.px((0, 16)))
         self.label(header, title, size=13).pack(side="left")
-        self.label(header, locale, fg=c["muted"], size=9, latin=True).pack(side="right")
+        tag = ttk.Frame(header, style="Badge.TFrame", padding=self.px((10, 4)))
+        tag.pack(side="right")
+        self.label(tag, locale, bg=c["hover"], fg=c["action"], size=9, latin=True).pack()
         actions = tk.Frame(card.inner, bg=c["card"])
         actions.pack(side="bottom", fill="x", pady=self.px((8, 0)))
         if column == 0:
-            self.button(actions, "清空", lambda: self.set_view(None), padding=self.px((16, 19))).pack(side="left")
-            self.button(actions, "重新翻译", self.retranslate, padding=self.px((16, 19))).pack(side="left")
-            self.button(actions, "发送原文  →", self.send_original, primary=True, padding=self.px((18, 19))).pack(side="right")
+            self.button(actions, "发送原文", self.send_original, primary=True, symbol="send").pack(side="right")
         else:
-            self.button(actions, "保存译文", self.save_translation).pack(side="left")
-            self.button(actions, "复制译文", self.copy_visible, primary=True).pack(side="right")
+            self.button(actions, "复制译文", self.copy_visible, primary=True, symbol="copy").pack(side="right")
+            self.button(actions, "保存译文", self.save_translation).pack(side="right")
         counter = self.label(card.inner, "", fg=c["muted"], size=9, anchor="w")
         counter.pack(side="bottom", fill="x", pady=self.px((16, 0)))
         area = ttk.Frame(card.inner, style="Well.TFrame", padding=self.px((16, 12)))
@@ -366,7 +424,7 @@ class Desktop:
                 scroll.pack_forget()
             elif not scroll.winfo_manager():
                 scroll.pack(side="right", fill="y", before=editor)
-        editor = tk.Text(area, font=self.px.font(16, latin=column == 1), bg=c["input"], fg=c["ink"], wrap="word",
+        editor = tk.Text(area, font=self.px.font(17, latin=column == 1), bg=c["input"], fg=c["ink"], wrap="word",
                          insertbackground=c["accent"], selectbackground=c["accent"],
                          selectforeground=c["accent_ink"], undo=True, padx=0, pady=0,
                          spacing2=self.px(5), spacing3=self.px(6), insertwidth=self.px(2), bd=0, highlightthickness=0,
@@ -374,7 +432,7 @@ class Desktop:
         editor.pack(side="left", expand=True, fill="both")
         scroll.configure(command=editor.yview)
         hint = "在这里粘贴中文原文" if not column else "译文将显示在这里，也可手动粘贴"
-        editor.hint = self.label(editor, hint, bg=c["input"], fg=c["muted"], size=12, padx=0, pady=0)
+        editor.hint = self.label(editor, hint, bg=c["input"], fg=c["faint"], size=12, padx=0, pady=0)
         editor.hint.bind("<Button-1>", lambda _: editor.focus_set())
         editor.bind("<FocusIn>", lambda _: (area.state(["focus"]), editor.hint.place_forget()))
         editor.bind("<FocusOut>", lambda _: (area.state(["!focus"]), self.show_hint(editor)))
@@ -537,15 +595,15 @@ class Desktop:
     def draw_history(self):
         c = self.colors
         searchbar = tk.Frame(self.content, bg=c["bg"])
-        searchbar.pack(fill="x", padx=self.px(16), pady=self.px((8, 0)))
-        self.label(searchbar, "搜索").pack(side="left", padx=self.px((0, 9)))
+        searchbar.pack(fill="x", padx=self.px(8), pady=self.px((2, 10)))
+        tk.Label(searchbar, bg=c["bg"], image=icon(self.root, "search", c["muted"], self.px(20))).pack(
+            side="left", padx=self.px((0, 10)))
         self.search = tk.StringVar(value=self.history_query)
-        self.entry(searchbar, self.search).pack(side="left", fill="x", expand=True)
+        ttk.Entry(searchbar, textvariable=self.search, font=self.px.font(14), style="Search.TEntry").pack(side="left", fill="x", expand=True)
         self.search.trace_add("write", self.search_changed)
 
         toolbar = tk.Frame(self.content, bg=c["bg"])
         toolbar.pack(side="bottom", fill="x", padx=self.px(8), pady=self.px((0, 8)))
-        self.button(toolbar, "打开", self.open_history, primary=True).pack(side="left", padx=self.px((0, 7)))
         self.button(toolbar, "复制译文", lambda: self.history_action("copy")).pack(side="left", padx=self.px((0, 7)))
         self.button(toolbar, "重新翻译", lambda: self.history_action("retry")).pack(side="left", padx=self.px((0, 7)))
         self.button(toolbar, "删除", lambda: self.history_action("delete")).pack(side="left")
@@ -573,6 +631,13 @@ class Desktop:
         self.history.bind("<<TreeviewSelect>>", self.history_selected)
         self.history.bind("<Double-1>", lambda event: self.open_history()
                           if self.history.identify_row(event.y) else None)
+        self.empty_history = tk.Frame(panel.inner, bg=c["card"])
+        tk.Label(self.empty_history, image=icon(self.root, "clock", c["action"], self.px(28)),
+                 bg=c["card"]).pack()
+        self.empty_title = self.label(self.empty_history, "", size=13)
+        self.empty_title.pack(pady=self.px((8, 3)))
+        self.empty_hint = self.label(self.empty_history, "", fg=c["muted"])
+        self.empty_hint.pack()
         self.refresh_history()
 
     def search_changed(self, *_args):
@@ -596,6 +661,13 @@ class Desktop:
         if not tasks and self.history_offset:
             self.history_offset = max(0, self.history_offset - 60)
             tasks = self.store.history(self.history_query.strip(), limit=61, offset=self.history_offset)
+        if tasks:
+            self.empty_history.place_forget()
+        else:
+            filtered = self.history_query.strip()
+            self.empty_title.configure(text="没有匹配的记录" if filtered else "还没有翻译记录")
+            self.empty_hint.configure(text="试试其他关键词。" if filtered else "发送或保存的翻译会出现在这里。")
+            self.empty_history.place(relx=.5, rely=.55, anchor="center")
         selected = self.history_selection
         self.history.delete(*self.history.get_children())
         for task in tasks[:60]:
@@ -616,7 +688,7 @@ class Desktop:
         if task:
             detail = f"完成时间  {local_time(task['completed_at'])}"
         else:
-            detail = "选择记录以查看详情。" if self.history.get_children() else "没有匹配的历史记录。"
+            detail = "选择记录以查看详情。" if self.history.get_children() else ""
         self.history_detail.configure(text=detail)
 
     def history_task(self):
@@ -656,7 +728,7 @@ class Desktop:
         parts = tk.Frame(body, bg=c["card"])
         parts.pack(fill="x")
         url = self.service.url if self.service else ""
-        side = self.px(170)
+        side = self.px(158)
         qr = tk.Canvas(parts, width=side, height=side, bg="white", highlightthickness=0)
         qr.pack(side="left", anchor="n", padx=self.px((0, 16)))
         if url:
@@ -679,13 +751,12 @@ class Desktop:
         url_label.pack(side="left", fill="x", expand=True, padx=self.px((0, 8)))
         availability = "normal" if url else "disabled"
         self.button(controls, "复制地址", lambda: self.copy(url), state=availability).pack(side="left")
-        self.button(controls, "在浏览器打开", lambda: webbrowser.open(url), state=availability).pack(side="left")
+        self.button(controls, "浏览器打开", lambda: webbrowser.open(url), state=availability).pack(side="left")
         code_row = tk.Frame(details, bg=c["card"])
         code_row.pack(fill="x", pady=self.px((9, 0)))
         self.label(code_row, "配对码", fg=c["muted"], size=9).pack(side="left")
         self.device_code = self.label(code_row, "—", size=16, latin=True)
         self.device_code.pack(side="left", padx=self.px(9))
-        self.button(code_row, "刷新配对码", self.new_pair_code).pack(side="left")
         self.device_status = self.label(details, "", fg=c["muted"], size=9)
         self.device_status.pack(anchor="w", pady=self.px((7, 0)))
 
@@ -694,7 +765,7 @@ class Desktop:
         network_row = tk.Frame(body, bg=c["card"])
         network_row.pack(fill="x", pady=self.px((14, 0)))
         self.label(network_row, "网络接口", size=9).pack(side="left", padx=self.px((0, 7)))
-        self.adapter_field = ttk.Combobox(network_row, font=self.px.font(14), values=adapter_labels, state="readonly", width=38)
+        self.adapter_field = ttk.Combobox(network_row, font=self.px.font(14), values=adapter_labels, state="readonly", width=26)
         self.adapter_field.current(next((idx for idx, item in enumerate(self.network_choices, 1)
                                          if item.key == self.options["adapter"]), 0))
         self.adapter_field.pack(side="left", fill="x", expand=True, padx=self.px((0, 7)))
@@ -762,7 +833,6 @@ class Desktop:
         actions = tk.Frame(body, bg=c["card"])
         actions.pack(fill="x")
         self.button(actions, "保存快捷键", lambda: self.change_hotkeys(send, copy), primary=True).pack(side="left")
-        self.button(actions, "退出程序", self.quit).pack(side="right")
 
     def change_theme(self, index):
         self.options["theme"] = ("system", "light", "dark")[index]

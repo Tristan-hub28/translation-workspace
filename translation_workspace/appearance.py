@@ -1,6 +1,8 @@
-"""Small, stretchable Tk surfaces. No image files, third-party packages or web fonts."""
+"""DPI-aware, stretchable glass surfaces and line icons for the Windows UI."""
 import math
+import struct
 import tkinter as tk
+import zlib
 from functools import lru_cache
 from tkinter import ttk
 
@@ -18,17 +20,18 @@ class Metrics:
             return tuple(self(item) for item in value)
         return round(value * self.dpi / 96)
 
-    def font(self, size, latin=False):
-        return (LATIN if latin else FONT, -self(size))
+    def font(self, size, latin=False, bold=False):
+        return (LATIN if latin else FONT, -self(size), "bold" if bold else "normal")
 
 
-BASE = "#e0e5ec"
-LIGHT = dict(bg=BASE, card=BASE, input=BASE, ink="#3d4451", muted="#566174",
-             accent="#6d5dfc", action="#5141bd", accent_ink="#ffffff",
-             selection="#d1d9e6", green="#4ecdc4", danger="#ff6b6b")
-DARK = dict(bg="#171923", card="#232633", input="#191c28", ink="#eceef6", muted="#b0b7c9",
-            accent="#b6adff", action="#c5bfff", accent_ink="#171923",
-            selection="#393952", green="#4ecdc4", danger="#ff8585")
+LIGHT = dict(bg="#E7EEF9", card="#FAFCFF", rail="#F1F6FE", input="#FFFFFF",
+             ink="#172437", muted="#55667C", accent="#0076E9", action="#005EBE",
+             accent_ink="#FFFFFF", selection="#E1EFFF", green="#138363", danger="#BA3447",
+             line="#D9E4F2", hover="#EDF5FF", faint="#667A91", track="#CBD6E5")
+DARK = dict(bg="#101A2A", card="#1C2A3D", rail="#182638", input="#142134",
+            ink="#F2F7FF", muted="#B6C6DA", accent="#65B2FF", action="#87C5FF",
+            accent_ink="#102239", selection="#213F61", green="#68DAB8", danger="#FF99A6",
+            line="#374B64", hover="#263950", faint="#A7B9CF", track="#455A73")
 
 
 def rgb(color):
@@ -39,89 +42,121 @@ def mix(a, b, weight):
     return bytes(round(x + (y - x) * weight) for x, y in zip(a, b))
 
 
-def surface(root, colors, radius, margin, kind, px, focus=False):
-    """Sample just the corners and one stretchable row/column of a rounded rectangle."""
-    dark = colors is DARK
-    inset = kind in ("field", "pressed")
-    offset = px(4 if kind in ("hover", "pressed") else 8)
-    radius, margin = px(radius), px(margin)
-    edge = radius + margin
-    # Tk tiles the middle patch. A one-pixel centre would require hundreds
-    # of thousands of separate bitmap copies at every window resize.
-    tile = 64
-    side = edge * 2 + tile
-    base = rgb(colors["bg"])
-    shade, light = rgb("#b8bcc2"), rgb("#ffffff")
-    accent = rgb(colors["accent"])
-    if focus and inset:
-        shade = mix(base, accent, .30)
-    fill = base
-    if dark:
-        fill = rgb(colors[{"field": "input", "pressed": "selection", "hover": "selection"}.get(kind, "card")])
+def bitmap(root, width, height, rows):
+    """Keep corner transparency when the same pill is used on different surfaces."""
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+    data = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">2I5B", width, height, 8, 6, 0, 0, 0))
+    data += chunk(b"IDAT", zlib.compress(b"".join(b"\0" + row for row in rows), 2)) + chunk(b"IEND", b"")
+    return tk.PhotoImage(master=root, data=data, format="png")
 
-    def distance(x, y):
-        dx, dy = abs(x) - edge, abs(y) - edge
-        return math.hypot(max(dx, 0), max(dy, 0)) + min(max(dx, dy), 0) - radius
 
-    def blur(x, y):
-        return .5 * math.erfc(distance(x, y) / (offset * math.sqrt(2)))
-
-    pixels = bytearray(f"P6\n{side} {side}\n255\n".encode())
-    # Sample the straight parts far enough from the corners to keep them flat.
-    samples = [i + .5 for i in range(-2 * edge, -edge)] + [0] + [
-        i + .5 for i in range(edge, 2 * edge)]
+def surface(root, c, radius, margin, kind, px, focus=False):
+    """Antialiased edges and a short, soft shadow, stretched by ttk at runtime."""
+    dark = c is DARK
+    blue = kind.startswith("blue")
+    fill = rgb({"blue": "#066CD6", "blue_over": "#0878E8", "blue_down": "#0056B6",
+                "field": c["input"], "rail": c["rail"], "selected": c["selection"],
+                "hover": c["hover"], "off": c["rail"]}.get(kind, c["card"]))
+    rim = rgb(c["accent"] if focus else "#065CBD" if blue else c["line"])
+    top = rgb("#69B6FF" if blue else "#435773" if dark else "#FFFFFF")
+    shade = rgb("#000C22" if dark else "#385782")
+    r, m = px(radius), px(margin)
+    border = r + m
+    tile = 48
+    if kind == "blank":
+        return tk.PhotoImage(master=root, width=2*border+tile, height=2*border+tile), border
+    samples = [i + .5 for i in range(-2 * border, -border)] + [0] + [
+        i + .5 for i in range(border, 2 * border)]
+    rows = []
     for y in samples:
+        dy = max(0, abs(y) - border)
+        upper = max(0, min(1, (-y - border) / r))
+        tint = mix(fill, top, upper * upper * (.39 if kind in ("selected", "rail") else .19))
         row = bytearray()
         for x in samples:
-            d = distance(x, y)
-            inside = min(1, max(0, .5 - d))
-            inner, outer = fill, base
-            if not dark:
-                if inset:
-                    inner = mix(inner, light, 1 - blur(x + offset, y + offset))
-                    inner = mix(inner, shade, 1 - blur(x - offset, y - offset))
-                    # Blend into the native text area before its rectangular edge.
-                    inner = mix(base, inner, min(1, max(0, (d + px(12)) / px(8))))
-                else:
-                    # Fade the shadow tail before the next control begins.
-                    fade = min(1, max(0, (margin - d) / (margin * .48)))
-                    outer = mix(outer, light, fade * blur(x + offset, y + offset))
-                    outer = mix(outer, shade, fade * blur(x - offset, y - offset))
-            color = mix(outer, inner, inside)
-            if focus and margin:
-                color = mix(color, accent, min(1, max(0, px(1) + .5 - abs(d - px(4)))))
-            elif focus and dark and abs(d) < 1.5:
-                color = accent
-            row.extend(color * (tile if x == 0 else 1))
-        pixels.extend(row * (tile if y == 0 else 1))
-    return tk.PhotoImage(master=root, data=bytes(pixels), format="PPM"), edge
+            dx = max(0, abs(x) - border)
+            d = math.hypot(dx, dy) - r
+            if d > .5:
+                opacity = 0 if not m or kind == "off" else max(0, 1 - d / m)**2 * (.24 if y > 0 else .10)
+                pixel = shade + bytes([round(255 * opacity)])
+            else:
+                line = min(1, max(0, d + .5 + px(2 if focus else 1)))
+                color = mix(tint, rim if focus else mix(rim, top, upper * .8), line) if line else tint
+                if kind == "selected" and x < 0 and dx > r - px(2) and dy == 0:
+                    color = rgb(c["accent"])
+                pixel = color + bytes([round(255 * min(1, .5 - d))])
+            row.extend(pixel * (tile if x == 0 else 1))
+        rows.extend([bytes(row)] * (tile if y == 0 else 1))
+    size = 2 * border + tile
+    return bitmap(root, size, size, rows), border
+
+
+# Icon coordinates are given on a 24-unit grid. A third component denotes a circle.
+ICONS = {
+    "translate": [((2,5),(14,5)), ((8,2),(8,5)), ((12,5),(10,10),(7,13),(2,16)),
+                  ((5,8),(8,12),(11,14)), ((11,21),(16.5,8),(22,21)), ((13,17),(20,17))],
+    "clock": [((12,12,9.5),), ((12,6),(12,12),(16,14))],
+    "device": [((6,2),(18,2),(20,4),(20,20),(18,22),(6,22),(4,20),(4,4),(6,2)), ((10,19),(14,19))],
+    "settings": [((3,6),(7,6)), ((12,6),(21,6)), ((3,17),(13,17)), ((18,17),(21,17)),
+                 ((9.5,6,2.5),), ((15.5,17,2.5),)],
+    "send": [((3,10),(21,3),(14,21),(10,14),(3,10)), ((10,14),(21,3))],
+    "copy": [((9,8),(19,8),(21,10),(21,19),(19,21),(9,21),(7,19),(7,10),(9,8)),
+             ((4,15),(3,14),(3,5),(5,3),(14,3),(15,4))],
+    "reset": [((4,3),(4,9),(10,9)), ((4,9),(7,5),(12,3.5),(17,5),(20,9),(20,15),(17,19),(12,21),(7,19),(4,16))],
+    "clear": [((3,6),(21,6)), ((9,6),(9,3),(15,3),(15,6)), ((5,6),(6.5,21),(17.5,21),(19,6)),
+              ((10,10),(10,17)), ((14,10),(14,17))],
+    "search": [((10,10,7),), ((15,15),(21,21))],
+}
+
+
+def icon(root, name, color, size, gap=0):
+    """Cache small transparent icons per window, including their optical spacing."""
+    if not hasattr(root, "icons"):
+        root.icons = {}
+    key = name, color, size, gap
+    if key in root.icons:
+        return root.icons[key]
+    strokes = []
+    circles = []
+    for path in ICONS[name]:
+        if len(path) == 1:
+            circles.append(path[0])
+        for (x, y), (u, v) in zip(path, path[1:]):
+            strokes.append((x, y, u-x, v-y, (u-x)**2 + (v-y)**2))
+    def pixel(x, y):
+        dist = 24
+        for a,b,r in circles:
+            dist = min(dist, abs(math.hypot(x-a, y-b) - r))
+        for a,b,dx,dy,k in strokes:
+            ratio = max(0, min(1, ((x-a)*dx+(y-b)*dy)/k))
+            dist = min(dist, math.hypot(x-a-dx*ratio, y-b-dy*ratio))
+        alpha = min(1, max(0, (.92-dist)*size/24+.5))
+        return rgb(color) + bytes([round(255*alpha)])
+    rows = [b"".join(pixel((x+.5)*24/size, (y+.5)*24/size) for x in range(size))
+            + bytes(gap*4) for y in range(size)]
+    root.icons[key] = bitmap(root, size+gap, size, rows)
+    return root.icons[key]
 
 
 def switch_image(root, colors, px, on):
-    """Render the track and circular thumb at the window's native resolution."""
-    width, height = px(56), px(32)
+    width, height = px(46), px(26)
     radius = height / 2
     thumb_x = width - radius if on else radius
-    base = rgb(colors["card"])
-    shadow = rgb("#b8bcc2" if colors is LIGHT else colors["input"])
-    highlight = rgb("#ffffff" if colors is LIGHT else colors["selection"])
-    thumb = rgb(colors["accent"] if on else colors["card"])
-    pixels = bytearray(f"P6\n{width} {height}\n255\n".encode())
+    fill = rgb("#0877E9" if on else colors["track"])
+    rows = []
     for row in range(height):
         y = row + .5 - radius
+        line = bytearray()
         for col in range(width):
             x = col + .5
             dx = x - min(max(x, radius), width - radius)
-            depth = radius - math.hypot(dx, y)
-            tone = shadow if dx + y < 0 else highlight
-            track = mix(base, tone, max(0, 1 - max(depth, 0) / px(10)))
-            track = mix(base, track, min(1, max(0, depth + .5)))
-            distance = math.hypot(x - thumb_x, y)
-            if depth > 0:
-                shade = shadow if x - thumb_x + y > 0 else highlight
-                track = mix(track, shade, max(0, 1 - abs(distance - px(12)) / px(4)))
-            pixels.extend(mix(track, thumb, min(1, max(0, px(12) + .5 - distance))))
-    return tk.PhotoImage(master=root, data=bytes(pixels), format="PPM")
+            alpha = min(1, max(0, .5 + radius - math.hypot(dx, y)))
+            thumb = min(1, max(0, .5 + radius - px(2.5) - math.hypot(x - thumb_x, y)))
+            line.extend(mix(fill, b"\xff\xff\xff", thumb) + bytes([round(255 * alpha)]))
+        rows.append(line)
+    return bitmap(root, width, height, rows)
+
 
 
 def install(root, colors, px):
@@ -149,21 +184,38 @@ def install(root, colors, px):
         style.element_create(name, "image", *images, border=border, padding=0,
                              width=1, height=1, sticky="nsew")
 
-    element("Panel", 24, 16, [("", "card")])
-    element("Well", 16, 0, [("", "field"), ("focus", "field")])
-    element("Key", 16, 8, [("", "raised"), ("disabled", "pressed"), ("pressed focus", "pressed"),
-                            ("pressed", "pressed"), ("selected focus", "pressed"),
-                            ("selected", "pressed"), ("active focus", "hover"),
-                            ("focus", "raised"), ("active", "hover")])
-    style.layout("Panel.TFrame", [("Panel", {"sticky": "nswe"})])
+    for name, radius, margin, kind in (("Panel",22,6,"card"), ("Rail",25,6,"rail"),
+                                        ("Brand",12,3,"blue"), ("Badge",10,0,"hover")):
+        element(name, radius, margin, [("", kind)])
+        style.layout(name+".TFrame", [(name, {"sticky": "nswe"})])
+    element("Well", 14, 0, [("", "field"), ("focus", "field")])
     style.layout("Well.TFrame", [("Well", {"sticky": "nswe"})])
-    style.layout("Key.TFrame", [("Key", {"sticky": "nswe"})])
-    style.layout("TButton", [("Key", {"sticky": "nswe", "children": [
-        ("Button.padding", {"sticky": "nswe", "children": [("Button.label", {"sticky": "nswe"})]})
-    ]})])
     style.configure(".", font=px.font(14), background=colors["card"], foreground=colors["ink"],
                     borderwidth=0, relief="flat")
-    style.configure("TButton", font=px.font(14), padding=px((24, 19)), width=0, anchor="center")
+    for name, prefix, default, over, down, radius in (
+            ("Key", "", "card", "hover", "selected", 19),
+            ("Primary", "Action.", "blue", "blue_over", "blue_down", 19),
+            ("Navigation", "Nav.", "blank", "hover", "selected", 14)):
+        states = [("", default), ("disabled", "off"), ("selected focus", down),
+                  ("selected", down), ("pressed", down), ("focus", over), ("active", over)]
+        element(name, radius, 4, states)
+        style.layout(prefix+"TButton", [(name, {"sticky": "nswe", "children": [
+            ("Button.padding", {"sticky": "nswe", "children": [("Button.label", {"sticky": "nswe"})]})
+        ]})])
+    style.configure("TButton", font=px.font(14, bold=True), padding=px((18,14)), width=0, anchor="center")
+    style.configure("Nav.TButton", foreground=colors["muted"], padding=px((16,16)), anchor="w")
+    style.configure("Action.TButton", foreground="#FFFFFF")
+    style.map("Action.TButton", foreground=[("disabled",colors["muted"]), ("!disabled","#FFFFFF")])
+    style.configure("Danger.TButton", foreground=colors["danger"])
+    style.map("Danger.TButton", foreground=[("disabled", colors["muted"]), ("!disabled",colors["danger"])])
+    style.map("TButton", foreground=[("disabled", colors["muted"]), ("selected", colors["action"]),
+                                     ("active", colors["action"])])
+    # Ttk paints each element on an opaque backing, including transparent corners.
+    for style_name in ("Rail.TFrame", "Panel.TFrame", "Header.TButton", "Header.Action.TButton",
+                       "Header.Danger.TButton", "Search.TEntry"):
+        style.configure(style_name, background=colors["bg"])
+    for style_name in ("Brand.TFrame", "Nav.TButton", "Connection.Badge.TFrame"):
+        style.configure(style_name, background=colors["rail"])
     off, on = (switch_image(root, colors, px, state) for state in (False, True))
     root.surface_images.extend((off, on))
     style.element_create("Switch", "image", off, ("selected", on))
@@ -173,10 +225,6 @@ def install(root, colors, px):
     ])
     style.configure("Switch.TCheckbutton", padding=px((12, 0)), font=px.font(14))
     style.map("Switch.TCheckbutton", foreground=[("focus", colors["action"]), ("active", colors["action"])])
-    style.configure("Action.TButton", foreground=colors["action"])
-    style.configure("Danger.TButton", foreground=colors["danger"])
-    style.map("TButton", foreground=[("disabled", colors["muted"]), ("selected", colors["action"]),
-                                     ("active", colors["action"])])
     for name in ("Entry", "Combobox"):
         content = [(name + ".textarea", {"sticky": "nswe"})]
         if name == "Combobox":
@@ -185,7 +233,7 @@ def install(root, colors, px):
             (name + ".padding", {"sticky": "nswe", "children": content})
         ]})])
         style.configure("T" + name, padding=px((16, 11)), fieldbackground=colors["input"],
-                        background=colors["input"], arrowcolor=colors["muted"],
+                        background=colors["card"], arrowcolor=colors["muted"],
                         insertcolor=colors["ink"], arrowsize=px(14), borderwidth=0)
         style.map("T" + name, fieldbackground=[("readonly", colors["input"])],
                   selectbackground=[("readonly", colors["input"])],
@@ -193,9 +241,9 @@ def install(root, colors, px):
     style.layout("Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
     style.layout("Treeview.Heading", [("Treeheading.padding", {"sticky": "nswe", "children": [
         ("Treeheading.text", {"sticky": "we"})]})])
-    style.configure("Treeview", rowheight=px(36), font=px.font(14),
+    style.configure("Treeview", rowheight=px(42), font=px.font(14),
                     background=colors["card"], fieldbackground=colors["card"])
-    style.configure("Treeview.Heading", padding=px((6, 8)), foreground=colors["muted"], font=px.font(13))
+    style.configure("Treeview.Heading", padding=px((6, 10)), foreground=colors["muted"], font=px.font(13, bold=True))
     style.map("Treeview", background=[("selected", colors["selection"])],
               foreground=[("selected", colors["action"])])
     style.layout("Vertical.TScrollbar", [("Vertical.Scrollbar.trough", {"sticky": "nswe", "children": [
@@ -207,7 +255,7 @@ def install(root, colors, px):
 
 
 class Card(ttk.Frame):
-    def __init__(self, parent, colors, px, padding=32):
-        super().__init__(parent, style="Panel.TFrame", padding=px(16 + padding))
+    def __init__(self, parent, colors, px, padding=22):
+        super().__init__(parent, style="Panel.TFrame", padding=px(6 + padding))
         self.inner = tk.Frame(self, bg=colors["card"])
         self.inner.pack(fill="both", expand=True)
