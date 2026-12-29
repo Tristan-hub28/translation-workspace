@@ -68,7 +68,11 @@ try {
   assert.equal((await fetch(url)).status, 200, "HTTP fixture did not serve its page");
   const port = await until(async () =>
     (await readFile(join(profile, "DevToolsActivePort"), "utf8")).split("\n")[0], "Browser did not launch");
-  const [tab] = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+  // Edge can put extension background pages ahead of the blank test tab.
+  const tab = await until(async () => {
+    const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+    return targets.find(t => t.type === "page" && t.url === "about:blank");
+  }, "Blank browser test tab did not open");
   socket = new WebSocket(tab.webSocketDebuggerUrl);
   await once(socket, "open");
   const replies = new Map();

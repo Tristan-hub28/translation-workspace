@@ -19,14 +19,23 @@ def controls(parent):
 
 def validate_layout(app):
     app.root.update()
+    assert app.compact == (app.shell.winfo_width() < app.px(1020))
+    assert bool(app.brand_name.winfo_ismapped()) != app.compact
+    assert bool(app.connection_label.winfo_ismapped()) != app.compact
+    if app.page == 1:
+        assert bool(app.empty_history.winfo_ismapped()) == (not app.history.get_children())
     for widget in controls(app.shell):
+        if app.compact and widget in (app.brand_name, app.connection_label):
+            continue
+        if app.page == 1 and widget.master == app.empty_history and app.history.get_children():
+            continue
         if isinstance(widget, tk.Label) and isinstance(widget.master, tk.Text):
             continue  # Placeholder visibility depends on editor focus and content.
         if isinstance(widget, (ttk.Button, ttk.Checkbutton, tk.Label, ttk.Entry)):
-            assert widget.winfo_ismapped(), str(widget)
+            assert widget.winfo_ismapped(), (app.page, str(widget), widget.cget("text"))
             assert widget.winfo_height() >= widget.winfo_reqheight() - 1, str(widget)
             if not isinstance(widget, ttk.Combobox):
-                assert widget.winfo_width() >= widget.winfo_reqwidth() - 1, str(widget)
+                assert widget.winfo_width() >= widget.winfo_reqwidth() - 1, (app.page, str(widget), widget.cget("text"), widget.winfo_width(),widget.winfo_reqwidth())
     if app.page == 0:
         for editor in (app.original, app.english):
             assert editor.winfo_height() > app.px(80)
